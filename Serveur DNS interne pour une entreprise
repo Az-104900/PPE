@@ -1,0 +1,119 @@
+# Projet 3 — Serveur DNS interne pour une entreprise
+
+**Cours de référence :** Infrastructure serveur — Partie 1
+**Classe :** E1A
+**Niveau :** Intermédiaire
+**Durée :** 1 semaine (PPE)
+
+## Contexte
+
+Une entreprise veut que ses employés accèdent aux services internes par un nom (ex. intranet.entreprise.local) plutôt qu'une IP.
+
+## Objectifs pédagogiques
+
+- Installer et configurer un service DNS.
+- Créer des enregistrements DNS internes.
+- Vérifier la résolution de noms depuis un poste client.
+
+
+
+## 1. Installer le rôle DNS
+
+Sur votre serveur (en PowerShell, ou via le Gestionnaire de serveur) :
+
+```powershell
+Install-WindowsFeature DNS -IncludeManagementTools
+```
+
+Ou graphiquement : **Gestionnaire de serveur → Ajouter des rôles et fonctionnalités → Serveur DNS
+
+
+
+## 2. Créer une zone DNS interne
+
+**Via le Gestionnaire DNS** (`dnsmgmt.msc`) :
+1. Clic droit sur **Zones de recherche directe → Nouvelle zone**
+2. Type : **Principale**
+3. Dans "Étendue de la zone de replication de Active Directory" cochez la deuxième option.
+4. Mettre un nom avec `.local` de votre domaine.
+
+5. Mise à jour dynamique : cochez la première option et terminer.
+
+![image](https://hackmd.io/_uploads/BkXqDHfbme.png)
+
+**En PowerShell :**
+
+```powershell
+Add-DnsServerPrimaryZone -Name intranet.entreprise.local -ZoneFile "intranet.entreprise.local.dns"
+```
+
+Vous pouvez aussi créer une zone de recherche inverse (optionnel mais utile) :
+
+```powershell
+Add-DnsServerPrimaryZone -NetworkId "192.168.1.0/24" -ZoneFile "1.168.192.in-addr.arpa.dns"
+```
+
+## 3. Ajouter des enregistrements
+
+**Enregistrements A** (nom → IP) pour vos services internes :
+
+```powershell
+Add-DnsServerResourceRecordA -ZoneName intranet.entreprise.local -Name "srv-fichiers" -IPv4Address "192.168.1.20"
+Add-DnsServerResourceRecordA -ZoneName intranet.entreprise.local -Name "www" -IPv4Address "192.168.1.30"
+```
+
+**Enregistrement CNAME** :
+
+![image](https://hackmd.io/_uploads/Bk2vKdf-me.png)
+
+```powershell
+Add-DnsServerResourceRecordCName -ZoneName intranet.entreprise.local -Name "intranet" -HostName "www.intranet.entreprise.local"
+```
+
+*Graphiquement* : clic droit sur la zone → Nouvel hôte (A)
+![image](https://hackmd.io/_uploads/BylZDOz-mx.png)
+
+
+Si vous avez créé la zone inverse, ajoutez les PTR correspondants (cocher "Créer un pointeur d'enregistrement PTR associé" dans l'interface, ou `Add-DnsServerResourceRecordPtr`).
+
+## 4. Configurer le poste client
+
+Sur le client Windows :
+1. **Paramètres réseau → modifier les options de la carte → IPv4 → Propriétés**
+2. Serveur DNS préféré : **l'IP de votre serveur DNS** (ex. `192.168.1.20`)
+3. En PowerShell :
+
+```powershell
+Set-DnsClientServerAddress -InterfaceAlias "Ethernet" -ServerAddresses 192.168.1.10
+```
+
+Vérifiez avec `ipconfig /all` que le DNS est bien pris en compte.
+
+## 5. Tester la résolution
+
+Depuis le client :
+
+```cmd
+nslookup srv-fichiers.<nomrésolution>.local
+nslookup <nomrésolution>.local
+ping www.<nomrésolution>.local
+```
+
+**Résultat attendu :**
+![image](https://hackmd.io/_uploads/BkgZnuM-me.png)
+
+![image](https://hackmd.io/_uploads/SJGVp_fbmx.png)
+
+>[!Note]
+>Le "unknow" vient du faits que la "zone de recherche inversée" n'a pas été configurée pour mon exemple.
+
+## Points de vigilance
+
+- **Redirectioneurs** : si les clients doivent aussi résoudre des noms Internet, configurez un redirecteur vers 9.9.9.9 / 1.1.1.1 dans **Propriétés du serveur DNS → Redirectioneurs**, sinon la racine ("détection récursive") s'en charge par défaut.
+- **Ancien cache** : `ipconfig /flushdns` sur le client si un résultat erroné est mis en cache.
+- **Mise à jour dynamique** : les clients joignent au domaine enregistrent automatiquement leur propre A dans la zone — vous devriez voir apparaître les enregistrements tout seuls après quelques minutes.
+
+## Ressources et sources
+
+- [Microsoft Learn — Rôle DNS](https://learn.microsoft.com/fr-fr/windows-server/networking/dns/dns-top)
+- [BIND9 — Documentation Debian](https://wiki.debian.org/Bind9)
